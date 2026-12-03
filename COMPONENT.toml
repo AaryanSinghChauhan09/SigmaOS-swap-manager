@@ -1,0 +1,12 @@
+[component]
+name = "sigmaos-swap-manager"
+kind = "component"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+id = "sigmaos-swap-manager"
+description = "SigmaOS sigmaos-swap-manager component"
+
+[component.metadata]
+category = "sigmaos"
+branch = "main"
+docs = "github-wiki"
