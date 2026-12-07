@@ -185,10 +185,7 @@ impl SwapManager {
             SwapConfigState::new()
         };
 
-        Ok(Self {
-            state,
-            state_path,
-        })
+        Ok(Self { state, state_path })
     }
 
     /// Saves the current state.
@@ -253,7 +250,9 @@ impl SwapManager {
     /// Sets VFS cache pressure.
     pub fn set_vfs_cache_pressure(&mut self, pressure: u8) -> Result<(), SwapError> {
         if pressure > 200 {
-            return Err(SwapError::InvalidConfig("vfs_cache_pressure must be 0-200".into()));
+            return Err(SwapError::InvalidConfig(
+                "vfs_cache_pressure must be 0-200".into(),
+            ));
         }
         self.state.set_vfs_cache_pressure(pressure);
         Ok(())
@@ -262,7 +261,9 @@ impl SwapManager {
     /// Sets page clustering.
     pub fn set_page_clustering(&mut self, clustering: u8) -> Result<(), SwapError> {
         if clustering > 15 {
-            return Err(SwapError::InvalidConfig("page_clustering must be 0-15".into()));
+            return Err(SwapError::InvalidConfig(
+                "page_clustering must be 0-15".into(),
+            ));
         }
         self.state.set_page_clustering(clustering);
         Ok(())
@@ -292,11 +293,17 @@ impl SwapManager {
 
     /// Gets swap statistics.
     pub fn get_stats(&self) -> SwapStats {
-        let total_bytes: u64 = self.state.devices.values()
+        let total_bytes: u64 = self
+            .state
+            .devices
+            .values()
             .filter(|d| d.is_active())
             .map(|d| d.size_bytes)
             .sum();
-        let used_bytes: u64 = self.state.devices.values()
+        let used_bytes: u64 = self
+            .state
+            .devices
+            .values()
             .filter(|d| d.is_active())
             .map(|d| d.used_bytes)
             .sum();
@@ -317,14 +324,70 @@ impl SwapManager {
         }
     }
 
-    /// Detects swap devices (simulated).
+    /// Detect swap devices from live system state.
+    ///
+    /// Active devices come from `/proc/swaps`; configured-but-inactive
+    /// candidates come from `swap` entries in `/etc/fstab`. Devices are
+    /// keyed by path in `self.state.devices`.
     pub fn detect_devices(&mut self) -> Result<Vec<SwapDevice>, SwapError> {
-        // Simulate device detection
-        let devices = vec![
-            SwapDevice::new("/swapfile".to_string(), SwapDeviceType::File, 8 * 1024 * 1024 * 1024),
-            SwapDevice::new("/dev/zram0".to_string(), SwapDeviceType::Zram, 4 * 1024 * 1024 * 1024),
-        ];
+        let mut devices: Vec<SwapDevice> = Vec::new();
+        let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+
+        // Active swaps from /proc/swaps.
+        match fs::read_to_string("/proc/swaps") {
+            Ok(text) => {
+                for mut dev in parse_proc_swaps(&text) {
+                    dev.id = format!("swap-{}", dev.path);
+                    seen.insert(dev.path.clone());
+                    devices.push(dev);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(SwapError::Io(e)),
+        }
+
+        // Configured swaps from /etc/fstab that aren't active yet.
+        if let Ok(fstab) = fs::read_to_string("/etc/fstab") {
+            for path in fstab_swap_entries(&fstab) {
+                if seen.contains(&path) {
+                    continue;
+                }
+                seen.insert(path.clone());
+                let dtype = classify_device(&path);
+                let size = match fs::metadata(&path) {
+                    Ok(m) if dtype == SwapDeviceType::File => m.len(),
+                    _ => 0,
+                };
+                let mut dev = SwapDevice::new(path, dtype, size);
+                dev.status = SwapDeviceStatus::Inactive;
+                devices.push(dev);
+            }
+        }
+
+        // Refresh managed state: drop stale entries, upsert detected ones.
+        self.state.devices.retain(|_, d| seen.contains(&d.path));
+        for dev in &devices {
+            self.state.devices.insert(dev.path.clone(), dev.clone());
+        }
         Ok(devices)
+    }
+
+    /// Apply swappiness/vfs_cache_pressure/page_clustering to live
+    /// `/proc/sys/vm/` parameters (requires privileges).
+    pub fn apply_sysctls(&self) -> Result<(), SwapError> {
+        let map = [
+            ("vm.swappiness", self.state.swappiness.to_string()),
+            (
+                "vm.vfs_cache_pressure",
+                self.state.vfs_cache_pressure.to_string(),
+            ),
+            ("vm.page-cluster", self.state.page_clustering.to_string()),
+        ];
+        for (name, value) in map {
+            let path = PathBuf::from("/proc/sys").join(name.replace('.', "/"));
+            fs::write(&path, format!("{value}\n"))?;
+        }
+        Ok(())
     }
 
     /// Optimizes swap configuration.
@@ -337,6 +400,63 @@ impl SwapManager {
         self.state.set_page_clustering(3);
         Ok(())
     }
+}
+
+/// Classify a swap path into a device type.
+pub fn classify_device(path: &str) -> SwapDeviceType {
+    if path.starts_with("/dev/zram") {
+        SwapDeviceType::Zram
+    } else if path.starts_with("/dev/") {
+        SwapDeviceType::Partition
+    } else {
+        SwapDeviceType::File
+    }
+}
+
+/// Parse `/proc/swaps` text into active SwapDevice entries.
+/// Columns: Filename Type Size(KiB) Used(KiB) Priority.
+pub fn parse_proc_swaps(text: &str) -> Vec<SwapDevice> {
+    let mut out = Vec::new();
+    for line in text.lines().skip(1) {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 5 {
+            continue;
+        }
+        let size_kb: u64 = f[2].parse().unwrap_or(0);
+        let used_kb: u64 = f[3].parse().unwrap_or(0);
+        let priority: i32 = f[4].parse().unwrap_or(0);
+        let mut dev = SwapDevice::new(
+            f[0].to_string(),
+            classify_device(f[0]),
+            size_kb.saturating_mul(1024),
+        );
+        dev.set_priority(priority);
+        dev.set_used_bytes(used_kb.saturating_mul(1024));
+        dev.set_status(SwapDeviceStatus::Active);
+        out.push(dev);
+    }
+    out
+}
+
+/// Extract swap-device paths from fstab text (fs type `swap` or `sw`
+/// mount option). Comment lines ignored.
+pub fn fstab_swap_entries(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 4 {
+            continue;
+        }
+        let is_swap = f[2] == "swap" || f[3].split(',').any(|o| o == "sw");
+        if is_swap {
+            out.push(f[0].to_string());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -486,13 +606,47 @@ mod tests {
     }
 
     #[test]
-    fn test_detect_devices() {
+    fn test_parse_proc_swaps() {
+        let text = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n\
+                    /swapfile                               file\t\t2097148\t\t0\t\t-1\n\
+                    /dev/zram0                              partition\t4194304\t\t1024\t\t100\n";
+        let devs = parse_proc_swaps(text);
+        assert_eq!(devs.len(), 2);
+        assert_eq!(devs[0].path, "/swapfile");
+        assert_eq!(devs[0].device_type, SwapDeviceType::File);
+        assert_eq!(devs[0].size_bytes, 2097148 * 1024);
+        assert_eq!(devs[0].priority, -1);
+        assert!(devs[0].is_active());
+        assert_eq!(devs[1].device_type, SwapDeviceType::Zram);
+        assert_eq!(devs[1].priority, 100);
+    }
+
+    #[test]
+    fn test_fstab_swap_entries() {
+        let fstab = "# comment\nUUID=x / ext4 defaults 0 1\n\
+                     /swapfile none swap sw 0 0\n\
+                     /dev/sda2 none swap pri=10,sw 0 0\n";
+        let entries = fstab_swap_entries(fstab);
+        assert_eq!(
+            entries,
+            vec!["/swapfile".to_string(), "/dev/sda2".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_classify_device() {
+        assert_eq!(classify_device("/dev/zram0"), SwapDeviceType::Zram);
+        assert_eq!(classify_device("/dev/sda2"), SwapDeviceType::Partition);
+        assert_eq!(classify_device("/swapfile"), SwapDeviceType::File);
+    }
+
+    #[test]
+    fn test_detect_devices_live() {
         let temp_dir = tempdir().unwrap();
         let state_path = temp_dir.path().join("swap.json");
         let mut manager = SwapManager::new(state_path).unwrap();
-
-        let devices = manager.detect_devices().unwrap();
-        assert_eq!(devices.len(), 2);
+        // Must not error on any host (empty /proc/swaps is valid).
+        let _ = manager.detect_devices().unwrap();
     }
 
     #[test]

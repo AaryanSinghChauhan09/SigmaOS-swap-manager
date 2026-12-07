@@ -1,4 +1,4 @@
-use sigmaos_swap_manager::{SwapManager, SwapDevice, SwapDeviceType};
+use sigmaos_swap_manager::{SwapDevice, SwapDeviceType, SwapManager};
 use std::path::PathBuf;
 use std::process;
 
@@ -18,7 +18,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("  set-vfs-cache-pressure <value> - Set VFS cache pressure (0-200)");
         eprintln!("  set-page-clustering <value> - Set page clustering (0-15)");
         eprintln!("  stats - Show swap statistics");
-        eprintln!("  detect - Detect swap devices");
+        eprintln!("  detect - Detect swap devices (live /proc/swaps + /etc/fstab)");
+        eprintln!("  apply  - Apply swappiness/cache-pressure/page-cluster to /proc/sys");
         eprintln!("  optimize - Optimize swap configuration");
         process::exit(1);
     }
@@ -79,9 +80,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let devices = manager.list_devices();
             println!("Swap Devices:");
             for device in devices {
-                println!("  {}: {} ({:?}) - {:?} - {}GB - priority {} - usage {:.1}%",
-                    device.id, device.path, device.device_type, device.status,
-                    device.size_bytes / (1024 * 1024 * 1024), device.priority, device.usage_percent());
+                println!(
+                    "  {}: {} ({:?}) - {:?} - {}GB - priority {} - usage {:.1}%",
+                    device.id,
+                    device.path,
+                    device.device_type,
+                    device.status,
+                    device.size_bytes / (1024 * 1024 * 1024),
+                    device.priority,
+                    device.usage_percent()
+                );
             }
             Ok(())
         }
@@ -89,9 +97,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let devices = manager.list_active_devices();
             println!("Active Swap Devices:");
             for device in devices {
-                println!("  {}: {} ({:?}) - {}GB",
-                    device.id, device.path, device.device_type,
-                    device.size_bytes / (1024 * 1024 * 1024));
+                println!(
+                    "  {}: {} ({:?}) - {}GB",
+                    device.id,
+                    device.path,
+                    device.device_type,
+                    device.size_bytes / (1024 * 1024 * 1024)
+                );
             }
             Ok(())
         }
@@ -178,10 +190,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let devices = manager.detect_devices()?;
             println!("Detected swap devices:");
             for device in devices {
-                println!("  {}: {} ({:?}) - {}GB",
-                    device.id, device.path, device.device_type,
-                    device.size_bytes / (1024 * 1024 * 1024));
+                println!(
+                    "  {}: {} ({:?}) - {}GB",
+                    device.id,
+                    device.path,
+                    device.device_type,
+                    device.size_bytes / (1024 * 1024 * 1024)
+                );
             }
+            Ok(())
+        }
+        "apply" => {
+            manager.apply_sysctls()?;
+            println!("Applied swap sysctls to /proc/sys/vm");
             Ok(())
         }
         "optimize" => {
