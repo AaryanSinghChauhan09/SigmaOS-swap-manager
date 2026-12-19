@@ -1,6 +1,6 @@
 ---
 name: sigmaos-swap-manager-maintenance
-description: Maintain SigmaOS-swap-manager (sigmaos): SigmaOS sigmaos-swap-manager component
+description: "Maintain SigmaOS-swap-manager (sigmaos): SigmaOS sigmaos-swap-manager component"
 ---
 
 # SigmaOS-swap-manager Maintenance & Parity Skill
