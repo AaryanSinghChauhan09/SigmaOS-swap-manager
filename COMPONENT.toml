@@ -4,7 +4,7 @@ kind = "component"
 version = "0.1.0"
 license = "GPL-3.0-or-later"
 id = "sigmaos-swap-manager"
-description = "SigmaOS sigmaos-swap-manager component"
+description = "SigmaOS swap manager for swap device and swappiness management"
 
 [component.metadata]
 category = "sigmaos"
