@@ -1,6 +1,6 @@
 # SigmaOS-swap-manager
 
-SigmaOS sigmaos-swap-manager component
+SigmaOS swap manager for swap device and swappiness management.
 
 ## Overview
 
