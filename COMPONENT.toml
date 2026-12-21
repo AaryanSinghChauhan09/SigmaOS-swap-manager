@@ -10,3 +10,6 @@ description = "SigmaOS swap manager for swap device and swappiness management"
 category = "sigmaos"
 branch = "main"
 docs = "github-wiki"
+
+[maturity]
+status = "implemented"
