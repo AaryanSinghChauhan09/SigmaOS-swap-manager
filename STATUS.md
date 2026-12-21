@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** SigmaOS sigmaos-swap-manager component
+- **Description:** SigmaOS swap manager for swap device and swappiness management
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `sigmaos-swap-manager` · Version `0.1.0` · Kind `component` · Category `sigmaos`
 - **Declared Maturity:** `Unspecified` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
