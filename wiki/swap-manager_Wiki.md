@@ -6,7 +6,7 @@ SigmaOS sigmaos-swap-manager component
 
 SigmaOS-swap-manager is a SigmaOS component. **Kind:** component · **Category:** sigmaos
 
-**Provides:** (none declared)
+**Provides:** `sigmaos-swap-manager`
 
 **Depends on:** (none)
 
