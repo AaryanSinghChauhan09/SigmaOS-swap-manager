@@ -2,7 +2,7 @@
 
 - **Description:** SigmaOS swap manager for swap device and swappiness management
 - **Kind:** component
-- **Language:** Rust · **Maturity:** implemented
+- **Language:** Rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~884 non-empty LOC
 - **Tests:** `tests/` present
 - **Provides:** `sigmaos-swap-manager`
