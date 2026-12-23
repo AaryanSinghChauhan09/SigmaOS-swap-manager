@@ -2,6 +2,7 @@
 name = "SigmaOS-swap-manager"
 kind = "component"
 version = "0.1.0"
+language = "rust"
 license = "GPL-3.0-or-later"
 id = "sigmaos-swap-manager"
 description = "SigmaOS swap manager for swap device and swappiness management"
@@ -17,3 +18,4 @@ depends_on = []
 
 [maturity]
 status = "Implemented"
+test_evidence = "component-ci workflow runs fmt/clippy/build/test"
